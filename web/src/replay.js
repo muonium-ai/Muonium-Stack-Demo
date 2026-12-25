@@ -276,12 +276,14 @@ function createBoardRenderer(boardEl) {
   };
 }
 
-export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, onPlayState }) {
-  const boardRenderer = createBoardRenderer(boardEl);
+export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, onPlayState,
+  boardRenderer = createBoardRenderer(boardEl),
+}) {
   let currentReplay = { moves: [], fens: [] };
   let moveIndex = 0;
   let timer = null;
   let playing = false;
+  let playbackId = 0;
   let paintVersion = 0;
   let speedMs = 600;
   let showMoveArrow = true;
@@ -321,6 +323,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
     if (typeof onUpdate === 'function') {
       onUpdate({
         moveIndex,
+        initialFen: currentReplay.fens[0],
         totalMoves: currentReplay.moves.length,
         moveText,
         fen,
@@ -331,6 +334,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
   }
 
   function stop() {
+    playbackId += 1;
     paintVersion += 1;
     if (timer) {
       clearTimeout(timer);
@@ -351,6 +355,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
       paint({ animate: false });
     }
 
+    const run = playbackId;
     playing = true;
 
     if (typeof onPlayState === 'function') {
@@ -359,7 +364,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
 
     const tick = async () => {
       timer = null;
-      if (!playing) {
+      if (!playing || run !== playbackId) {
         return;
       }
       if (moveIndex >= currentReplay.moves.length) {
@@ -370,7 +375,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
       moveIndex += 1;
       await paint({ animate: true });
 
-      if (!playing) {
+      if (!playing || run !== playbackId) {
         return;
       }
       timer = setTimeout(tick, speedMs);
@@ -403,9 +408,14 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
     paint({ animate: true });
   }
 
+  function pause() {
+    stop();
+    paint({ animate: false });
+  }
+
   function togglePlay() {
-    if (timer) {
-      stop();
+    if (playing) {
+      pause();
     } else {
       play();
     }
@@ -424,7 +434,7 @@ export function createReplayer({ boardEl, statusEl, getEmptyMessage, onUpdate, o
     end,
     prev,
     next,
-    pause: stop,
+    pause,
     reset() {
       stop();
       moveIndex = 0;

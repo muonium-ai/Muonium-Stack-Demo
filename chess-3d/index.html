@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Muonium Chess · 3D</title>
+    <script src="/coi-serviceworker.js"></script>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg class="logo" viewBox="0 0 36 40" aria-hidden="true">
+        <path
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+          d="M4 35h28v3H4zM6 32c1-9 13-9 13-20l-4 6-9 4-3-4 8-11 5-1 1-5 5 5c10 4 10 16 7 23l2 3H6zm7-20 3-1-1-2zM23 10q6 8 1 18h2q4-11-3-18"
+        />
+      </svg>
+      <h1>Muonium Chess</h1>
+      <b>3D</b>
+      <button id="exportGame" aria-label="Export MP4" title="Export MP4" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg>
+        <span>Export MP4</span>
+      </button>
+      <button id="chooseSet" aria-label="Choose chess set" aria-haspopup="dialog">
+        <span aria-hidden="true">♞</span><span id="setName">Classic</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <a href="../">2D replay <i data-icon="out"></i></a>
+      <button id="full" aria-label="Toggle fullscreen" title="Fullscreen">
+        <i data-icon="full"></i>
+      </button>
+    </header>
+    <main>
+      <section id="stage" aria-label="Chess board">
+        <div id="status" role="status">Preparing the board…</div>
+        <canvas aria-label="Select a piece, then its destination. Drag to rotate."></canvas>
+        <nav aria-label="Board camera">
+          <button id="flip"><i data-icon="flip"></i>Flip</button>
+          <button id="top"><i data-icon="top"></i>Overhead</button>
+          <button id="reset" title="Reset camera"><i data-icon="reset"></i>Reset view</button>
+        </nav>
+      </section>
+      <aside>
+        <button id="watch"><i data-icon="play"></i><span>Autoplay games</span></button>
+        <div id="library" hidden>
+          <select id="collection" aria-label="Game collection">
+            <option value="all">All games</option>
+            <option value="carlsen">Carlsen</option>
+            <option value="anand">Anand</option>
+          </select>
+          <select id="speed" aria-label="Playback speed">
+            <option value="1800">0.5×</option>
+            <option value="900" selected>1×</option>
+            <option value="450">2×</option>
+            <option value="300">3×</option>
+          </select>
+          <button id="shuffle" aria-pressed="false" aria-label="Shuffle games" title="Shuffle games">
+            <i data-icon="shuffle"></i>
+          </button>
+          <div id="progress">
+            <label>Game <input id="number" type="number" min="1" aria-label="Game number" /></label>
+            <span id="total"></span>
+            <span id="ply"></span>
+          </div>
+          <div id="event"></div>
+        </div>
+        <div class="modes">
+          <button id="cpu" aria-pressed="true"><i data-icon="cpu"></i>Computer</button>
+          <button id="local" aria-pressed="false"><i data-icon="people"></i>Two players</button>
+        </div>
+        <div class="player" id="b">
+          <span class="avatar">♚</span>
+          <div><strong>Stockfish</strong><small>Black</small></div>
+          <span class="taken"></span>
+        </div>
+        <div class="player" id="w">
+          <span class="avatar">♔</span>
+          <div><strong>You</strong><small>White</small></div>
+          <span class="taken"></span>
+        </div>
+        <div class="heading"><i data-icon="history"></i>Move history<span id="count">0</span></div>
+        <div id="moves"></div>
+        <footer>
+          <button id="undo" disabled><i data-icon="undo"></i>Undo</button>
+          <button id="new"><i data-icon="plus"></i>New game</button>
+        </footer>
+        <footer id="transport" hidden>
+          <button id="prevGame" aria-label="Previous game" title="Previous game">
+            <i data-icon="prev"></i>
+          </button>
+          <button id="back" aria-label="Previous move" title="Previous move">
+            <i data-icon="back"></i>
+          </button>
+          <button id="pause" class="gold">Pause</button>
+          <button id="forward" aria-label="Next move" title="Next move">
+            <i data-icon="forward"></i>
+          </button>
+          <button id="nextGame" aria-label="Next game" title="Next game">
+            <i data-icon="next"></i>
+          </button>
+        </footer>
+      </aside>
+    </main>
+    <dialog id="videoDialog" aria-labelledby="videoTitle">
+      <h2 id="videoTitle">Export MP4</h2>
+      <p id="videoGame"></p>
+      <div id="videoOptions">
+        <label
+          >Resolution
+          <select id="resolution">
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+          </select>
+        </label>
+        <label
+          >Speed
+          <select id="videoSpeed">
+            <option value="1800">0.5×</option>
+            <option value="900">1×</option>
+            <option value="450">2×</option>
+            <option value="300">3×</option>
+          </select>
+        </label>
+      </div>
+      <p id="videoStatus" role="status"></p>
+      <progress hidden id="videoProgress" max="1"></progress>
+      <footer>
+        <button id="cancelVideo">Close</button>
+        <button id="makeVideo" class="gold">Create MP4</button>
+        <a hidden id="saveVideo" class="gold">Download MP4</a>
+      </footer>
+    </dialog>
+    <dialog id="gallery" aria-labelledby="galleryTitle">
+      <div class="galleryHeading">
+        <h2 id="galleryTitle">Choose a chess set</h2>
+        <button id="closeGallery" aria-label="Close gallery">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" /></svg>
+        </button>
+      </div>
+      <div id="setCards"></div>
+    </dialog>
+    <dialog id="confirm">
+      <h2>Start a new game?</h2>
+      <p>The current game will be cleared.</p>
+      <form method="dialog">
+        <button value="cancel">Cancel</button><button class="gold" value="ok">Start game</button>
+      </form>
+    </dialog>
+    <dialog id="promotion">
+      <h2>Promote pawn</h2>
+      <form method="dialog"></form>
+    </dialog>
+  </body>
+</html>

@@ -1,37 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import initSqlJs from 'sql.js';
-import { Chess } from 'chess.js';
+import { DB_SCHEMA, INSERT_GAME, splitGames, gameRow } from '../web/src/pgn.js';
 
 const ROOT = process.cwd();
 const GAMES_DIR = path.join(ROOT, 'chess', 'games');
 const ECO_PGN_PATH = path.join(ROOT, 'chess', 'eco.pgn');
 const OUT_DIR = path.join(ROOT, 'public', 'data');
-
-const DB_SCHEMA = `
-CREATE TABLE IF NOT EXISTS games (
-  id INTEGER PRIMARY KEY,
-  event TEXT,
-  white_player TEXT,
-  black_player TEXT,
-  result TEXT,
-  move_count INTEGER,
-  moves_json TEXT,
-  fens_json TEXT
-);
-
-CREATE TABLE IF NOT EXISTS eco_lines (
-  id INTEGER PRIMARY KEY,
-  eco_code TEXT,
-  opening_name TEXT,
-  variation_name TEXT,
-  move_count INTEGER,
-  moves_json TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_eco_lines_opening ON eco_lines(opening_name);
-CREATE INDEX IF NOT EXISTS idx_eco_lines_move_count ON eco_lines(move_count);
-`;
 
 function parseTag(block, key) {
   const needle = `[${key} "`;
@@ -99,34 +74,6 @@ function parseMoves(moveText) {
     .filter(Boolean);
 }
 
-function splitGames(pgnText) {
-  const normalized = pgnText.replace(/\r\n/g, '\n');
-  const chunks = normalized
-    .split('\n\n[Event ')
-    .map((chunk) => (chunk.startsWith('[Event ') ? chunk : `[Event ${chunk}`));
-
-  const games = [];
-  for (const chunk of chunks) {
-    if (!chunk.includes('[Event ')) {
-      continue;
-    }
-
-    const separator = chunk.indexOf('\n\n');
-    const tagBlock = separator === -1 ? chunk : chunk.slice(0, separator);
-    const moveBlock = separator === -1 ? '' : chunk.slice(separator + 2);
-
-    const event = parseTag(tagBlock, 'Event');
-    const white = parseTag(tagBlock, 'White');
-    const black = parseTag(tagBlock, 'Black');
-    const result = parseTag(tagBlock, 'Result');
-    const moves = parseMoves(moveBlock);
-
-    games.push({ event, white, black, result, moves });
-  }
-
-  return games;
-}
-
 function splitEcoEntries(pgnText) {
   const normalized = pgnText.replace(/\r\n/g, '\n');
   const chunks = normalized
@@ -162,27 +109,6 @@ function splitEcoEntries(pgnText) {
   }
 
   return entries;
-}
-
-function buildReplay(moves) {
-  const chess = new Chess();
-  const validMoves = [];
-  const fens = [chess.fen()];
-
-  for (const san of moves) {
-    try {
-      const move = chess.move(san, { strict: false, sloppy: true });
-      if (!move) {
-        continue;
-      }
-      validMoves.push(san);
-      fens.push(chess.fen());
-    } catch {
-      continue;
-    }
-  }
-
-  return { validMoves, fens };
 }
 
 async function main() {
@@ -221,34 +147,15 @@ async function main() {
 
     const db = new SQL.Database();
     db.run(DB_SCHEMA);
-    const stmt = db.prepare(`
-      INSERT INTO games (
-        id, event, white_player, black_player, result, move_count, moves_json, fens_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+    const stmt = db.prepare(INSERT_GAME);
     const ecoStmt = db.prepare(`
       INSERT INTO eco_lines (
         id, eco_code, opening_name, variation_name, move_count, moves_json
       ) VALUES (?, ?, ?, ?, ?, ?)
     `);
 
-    let invalidMoveTotal = 0;
-
     for (let index = 0; index < games.length; index += 1) {
-      const game = games[index];
-      const { validMoves, fens } = buildReplay(game.moves);
-      invalidMoveTotal += Math.max(0, game.moves.length - validMoves.length);
-      stmt.run([
-        index,
-        game.event,
-        game.white,
-        game.black,
-        game.result,
-        validMoves.length,
-        JSON.stringify(validMoves),
-        JSON.stringify(fens),
-      ]);
-
+      stmt.run(gameRow(games[index], index));
       if ((index + 1) % 500 === 0 || index + 1 === games.length) {
         console.log(`db:build -> processed ${index + 1}/${games.length} for ${pgnFile}`);
       }
@@ -274,7 +181,7 @@ async function main() {
     db.close();
 
     console.log(
-      `Generated ${outDb} with ${games.length} games and ${ecoEntries.length} ECO lines (filtered invalid moves: ${invalidMoveTotal}).`,
+      `Generated ${outDb} with ${games.length} games and ${ecoEntries.length} ECO lines.`,
     );
   }
 

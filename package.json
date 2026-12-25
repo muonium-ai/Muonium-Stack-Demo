@@ -22,14 +22,19 @@
     "playground:bench": "node simulations/playground/scripts/benchmark-playground.mjs",
     "playground:bundle-report": "node simulations/playground/scripts/report-bundle-size.mjs",
     "playground:smoke": "node simulations/playground/scripts/smoke-playground.mjs",
-    "wasm:build": "cd wasm-core && PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build --target web --out-dir ../web/src/wasm_pkg"
+    "wasm:build": "cd wasm-core && PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build --target web --out-dir ../web/src/wasm_pkg",
+    "test": "node --test tests/*.test.js",
+    "chess:3d": "npm run stockfish:sync && vite --open /Muonium-Stack-Demo/chess-3d/",
+    "prechess:3d": "node scripts/prepare-3d.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.19.3",
     "@grafeo-db/wasm": "^0.5.8",
     "chess.js": "^1.4.0",
+    "mediabunny": "^1.66.8",
     "sql.js": "^1.13.0",
-    "three": "^0.183.2"
+    "three": "^0.183.2",
+    "three188": "npm:three@0.188.0"
   },
   "devDependencies": {
     "coi-serviceworker": "^0.1.7",

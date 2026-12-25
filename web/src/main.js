@@ -1,4 +1,6 @@
-import initWasm from './wasm_pkg/wasm_core.js';
+import { benchmarkReplays } from './benchmark.js';
+import { precomputeSearchTable } from './search.js';
+import initWasm, { replay_final_fen } from './wasm_pkg/wasm_core.js';
 import { Chess } from 'chess.js';
 import { createGameDb, createGameDbFromPgn } from './db.js';
 import { GrafeoAdapter } from './graph.js';
@@ -524,49 +526,6 @@ function setLabeledSelectOptions(selectEl, options, placeholderLabel) {
   }
 }
 
-function extractYearFromGame(game) {
-  const eventText = String(game?.event ?? '');
-  const match = eventText.match(/\b(18|19|20)\d{2}\b/);
-  return match ? Number(match[0]) : null;
-}
-
-function precomputeSearchTable(games) {
-  const rows = games.map((game) => {
-    const year = extractYearFromGame(game);
-    const text = [
-      game.id,
-      game.event,
-      game.white_player,
-      game.black_player,
-      game.result,
-      year ?? 'unknown',
-    ]
-      .join(' ')
-      .toLowerCase();
-
-    return {
-      id: Number(game.id),
-      event: game.event ?? '?',
-      white: game.white_player ?? '?',
-      black: game.black_player ?? '?',
-      year,
-      text,
-    };
-  });
-
-  const whites = Array.from(new Set(rows.map((row) => row.white))).sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const blacks = Array.from(new Set(rows.map((row) => row.black))).sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const years = Array.from(new Set(rows.map((row) => row.year).filter((year) => year !== null))).sort(
-    (a, b) => b - a,
-  );
-
-  return { rows, whites, blacks, years };
-}
-
 function setSelectOptions(selectEl, options, includeAny = true) {
   if (!selectEl) {
     return;
@@ -663,14 +622,15 @@ function renderPgnViewer(container, moves, moveIndex, state, options = {}) {
     container.innerHTML = '';
     const fragment = document.createDocumentFragment();
 
+    const fields = options.initialFen?.split(' ');
+    const firstPly = 2 * (Number(fields?.[5] || 1) - 1) + (fields?.[1] === 'b' ? 1 : 0);
     for (let index = 0; index < moves.length; index += 1) {
       const span = document.createElement('span');
       span.className = 'pgnMove';
-      if (index % 2 === 0) {
-        span.textContent = `${Math.floor(index / 2) + 1}. ${moves[index]}`;
-      } else {
-        span.textContent = moves[index];
-      }
+      const ply = firstPly + index;
+      const number = Math.floor(ply / 2) + 1;
+      const prefix = ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : '';
+      span.textContent = prefix + moves[index];
       fragment.appendChild(span);
       state.spans.push(span);
     }
@@ -834,6 +794,7 @@ async function bootstrap() {
   let activeGame = null;
   let activeReplayMoves = [];
   let activeReplayMoveIndex = 0;
+  let importing = false;
   let benchmarkRunning = false;
   let benchmarkPaused = false;
   let benchmarkStopRequested = false;
@@ -2020,7 +1981,7 @@ async function bootstrap() {
         navPlay.textContent = playing ? '⏸' : '▶';
       }
     },
-    onUpdate: ({ moveIndex, totalMoves, fen, moves, isComplete }) => {
+    onUpdate: ({ moveIndex, totalMoves, initialFen, fen, moves, isComplete }) => {
       activeReplayMoves = Array.isArray(moves) ? moves : [];
       activeReplayMoveIndex = Number(moveIndex) || 0;
 
@@ -2060,6 +2021,7 @@ async function bootstrap() {
         moveIndex % VISUAL_BENCHMARK_PGN_UPDATE_INTERVAL === 0;
       if (shouldRenderPgn) {
         renderPgnViewer(pgnViewer, moves, moveIndex, pgnState, {
+          initialFen,
           forceFull: moveIndex === 0,
           scrollActive: benchmarkMode !== 'visual',
         });
@@ -2388,17 +2350,26 @@ async function bootstrap() {
   };
 
   const applyDbToUi = (nextDb, { sourceLabel, elapsedMs = 0, fileSizeLabel = null } = {}) => {
-    db = nextDb;
-    games = db.listGames();
-    if (games.length === 0) {
-      throw new Error('No valid games found in selected PGN.');
+    let nextGames, nextSearch, nextEco;
+    try {
+      nextGames = nextDb.listGames();
+      if (!nextGames.length) throw new Error('No valid games found in selected PGN.');
+      nextSearch = precomputeSearchTable(nextGames);
+      nextEco = nextDb.listEcoLines();
+    } catch (error) {
+      nextDb.close();
+      throw error;
     }
-
+    replayer.pause();
+    db.close();
+    db = nextDb;
+    games = nextGames;
     gamesById = new Map(games.map((game) => [Number(game.id), game]));
-    searchTable = precomputeSearchTable(games);
+    searchTable = nextSearch;
     searchMatchedRows = searchTable.rows;
     searchCountPage = 0;
-    const refreshedEcoLines = db.listEcoLines();
+    // Uploads contain games only. Retain the bundled opening catalogue.
+    const refreshedEcoLines = nextEco.length ? nextEco : ecoLines;
     ecoClassifier = createEcoClassifier(refreshedEcoLines);
     setPlayOpeningCatalog(refreshedEcoLines);
 
@@ -2427,7 +2398,7 @@ async function bootstrap() {
   };
 
   const importPgnFile = async (file) => {
-    if (!file) {
+    if (!file || importing || benchmarkRunning) {
       return;
     }
 
@@ -2451,6 +2422,7 @@ async function bootstrap() {
     }
 
     try {
+      importing = true;
       setReplayControlsDisabled(true);
       const importStartedAt = performance.now();
       const fileSizeLabel = formatFileSize(file.size);
@@ -2462,7 +2434,6 @@ async function bootstrap() {
       const pgnText = await file.text();
       const uploadDb = await createGameDbFromPgn({
         pgnText,
-        cacheKey: `${file.name}-${file.size}-${file.lastModified}`,
         onProgress: (progress) => {
           if (!pgnImportStatus) {
             return;
@@ -2513,6 +2484,7 @@ async function bootstrap() {
         pgnImportStatus.textContent = message;
       }
     } finally {
+      importing = false;
       setReplayControlsDisabled(false);
       if (pgnFileInput) {
         pgnFileInput.value = '';
@@ -2850,7 +2822,7 @@ async function bootstrap() {
   const raf = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
   const runRegularBenchmark = async () => {
-    if (benchmarkRunning || games.length === 0) {
+    if (importing || benchmarkRunning || games.length === 0) {
       return;
     }
 
@@ -2858,44 +2830,34 @@ async function bootstrap() {
     benchmarkMode = 'regular';
     benchmarkHasRun = true;
     setBenchmarkPanelVisible(true);
-    let completed = 0;
-    let totalMoves = 0;
-    const summary = db.getRegularBenchmarkSummary();
-    const totalGames = Number(summary?.totalGames ?? games.length);
-    const totalMoveTarget = Number(summary?.totalMoves ?? 0);
-    const startedAt = performance.now();
-
     setBenchmarkButtons({ runningMode: benchmarkMode });
-    setBenchmarkModeLabel('Regular');
-
-    setBenchmarkStats('regular', {
-      completed,
+    setBenchmarkModeLabel('Regular • Rust/WASM replay');
+    setReplayControlsDisabled(true);
+    replayer.pause();
+    const { totalGames, totalMoves } = db.getRegularBenchmarkSummary();
+    const report = (stats, state = 'Running (regular)') => setBenchmarkStats('regular', {
       total: totalGames,
-      totalMoves,
-      moveTarget: totalMoveTarget,
-      elapsedSec: 0,
-      state: 'Running (regular)',
-      etaSec: null,
-      arrowLatencyMs: null,
+      moveTarget: totalMoves,
+      ...stats,
+      state,
     });
-
+    let progress = { completed: 0, totalMoves: 0, elapsedSec: 0 };
+    report(progress);
     try {
-      completed = totalGames;
-      totalMoves = totalMoveTarget;
-      await raf();
-
-      const elapsedSec = Math.max(0, (performance.now() - startedAt) / 1000);
-      setBenchmarkStats('regular', {
-        completed,
-        total: totalGames,
-        totalMoves,
-        moveTarget: totalMoveTarget,
-        elapsedSec,
-        state: `Completed regular in ${formatBenchmarkDuration(elapsedSec)}`,
-        etaSec: 0,
-        arrowLatencyMs: null,
+      const result = await benchmarkReplays({
+        db, games, replay: replay_final_fen, yieldFrame: raf,
+        onProgress(stats) {
+          progress = stats;
+          report(stats);
+        },
       });
+      report({ ...result, etaSec: 0 }, `Completed regular in ${formatBenchmarkDuration(result.elapsedSec)}`);
+      return true;
+    } catch (error) {
+      report(progress, `Replay failed: ${error.message ?? error}`);
+      return false;
     } finally {
+      setReplayControlsDisabled(false);
       benchmarkRunning = false;
       benchmarkMode = 'idle';
       setBenchmarkButtons({ runningMode: benchmarkMode });
@@ -2904,7 +2866,7 @@ async function bootstrap() {
   };
 
   const runVisualBenchmark = async () => {
-    if (benchmarkRunning || games.length === 0) {
+    if (importing || benchmarkRunning || games.length === 0) {
       return;
     }
 
@@ -2920,25 +2882,13 @@ async function bootstrap() {
     let completed = 0;
     let totalMoves = 0;
     let invalidGames = 0;
-    let moveTarget = 0;
+    const moveTarget = db.getRegularBenchmarkSummary().totalMoves;
 
     const elapsedSecNow = () => {
       const now = performance.now();
       const activePauseMs = benchmarkPaused ? now - benchmarkPauseStartedAt : 0;
       return Math.max(0, (now - startedAt - benchmarkPausedTotalMs - activePauseMs) / 1000);
     };
-
-    for (let gameId = 0; gameId < games.length; gameId += 1) {
-      try {
-        const replay = db.getReplay(gameId);
-        const moves = replay.moves ?? [];
-        if (Array.isArray(moves)) {
-          moveTarget += moves.length;
-        }
-      } catch {
-        // ignore here; counted in main loop
-      }
-    }
 
     setBenchmarkButtons({ runningMode: benchmarkMode });
     setBenchmarkModeLabel('Visual');
@@ -3225,12 +3175,11 @@ async function bootstrap() {
     await runRegularBenchmark();
   });
   benchmarkBtn?.addEventListener('click', async () => {
-    if (benchmarkRunning || games.length === 0) {
+    if (importing || benchmarkRunning || games.length === 0) {
       return;
     }
 
-    await runRegularBenchmark();
-    await runVisualBenchmark();
+    if (await runRegularBenchmark()) await runVisualBenchmark();
   });
   benchmarkPauseBtn?.addEventListener('click', () => {
     if (!benchmarkRunning || benchmarkMode !== 'visual') {

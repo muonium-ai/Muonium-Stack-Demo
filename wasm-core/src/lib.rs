@@ -200,3 +200,18 @@ pub fn game_positions_json(pgn_text: &str, game_index: usize) -> String {
 
     serde_json::to_string(&replay).unwrap_or_else(|_| "{}".to_string())
 }
+
+/// Replay one main line without rendering or re-parsing a PGN collection.
+#[wasm_bindgen]
+pub fn replay_final_fen(start: &str, moves: &str) -> Result<String, String> {
+    let fen = start.parse::<Fen>().map_err(|e| e.to_string())?;
+    let mut position: Chess = fen
+        .into_position(shakmaty::CastlingMode::Standard)
+        .map_err(|e| e.to_string())?;
+    for token in moves.split_whitespace() {
+        let san = token.parse::<San>().map_err(|e| e.to_string())?;
+        let mv = san.to_move(&position).map_err(|e| format!("{token}: {e}"))?;
+        position.play_unchecked(&mv);
+    }
+    Ok(Fen::from_position(position, EnPassantMode::Legal).to_string())
+}

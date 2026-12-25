@@ -4,6 +4,31 @@ Rust + WASM chess replay demo using Muonium stack concepts.
 
 **[Live Demo](https://muonium-ai.github.io/Muonium-Stack-Demo/)**
 
+## 3D chess
+
+Choose **3D Chess** on the replay page or open `/Muonium-Stack-Demo/chess-3d/` on the local Vite server. For a standalone session after `npm ci`, run `npm run chess:3d`. The 3D page requires WebGL 2. The standalone command builds missing game databases on first launch and does not require Rust.
+
+- Open the knight menu in the header or append `?sets=1` to preview Classic, Art Deco, Lotus Court, Glacier, Orbit and Nordic. Switching models keeps the current position and camera. The browser remembers your choice.
+- Choose **Autoplay games** or append `?autoplay=1` to the 3D URL. Playback loops through Carlsen and then Anand. Filter by collection or shuffle the playlist. Enter a one-based game number and press Enter to jump.
+- Adjust playback from 0.5× to 3×, pause, step through moves or skip games. **Return to game** restores the playable board.
+
+- Select a piece and then a highlighted destination. Drag to orbit and scroll to zoom. Flip, Overhead and Reset view change the camera.
+- Play White against Stockfish at depth 8 or choose Two players to share the board. Basic CPU appears if Stockfish cannot respond.
+- Undo takes back the last turn against the computer or a single move in local play. Starting a new game clears the current game.
+- The page imports Three.js r188 through the pinned `three188` alias. The physics playground keeps its own Three.js version.
+
+### Export an MP4
+
+Choose **Export MP4** in the 3D header (download icon on small screens). Autoplay exports the entire selected game. Live play exports the moves made up to the moment you open the dialog. Choose 720p or 1080p and a speed, then select **Create MP4** followed by **Download MP4**. Closing the dialog resumes a previously running replay.
+
+The browser renders a silent 30 fps H.264 video locally using WebCodecs and Mediabunny. Use a browser with H.264 encoding on localhost or HTTPS. The export keeps the piece set and camera angle, fits the whole board in view, and includes a second each for the opening and closing positions. The file stays in memory until you download and close the dialog.
+
+### 3D playback benchmark
+
+Open the 3D page with `?benchmark=1` and keep the tab visible at a fixed size for about 31 seconds. For production measurements run `npm run build` and `npm run preview` first. The benchmark warms up the board and measures 36 half-moves at 3×, 36 with consecutive full animations, then 600 with one position per frame and no animation. Only 3× is a normal playback setting among these tests.
+
+The results count Three.js render calls in browser animation frames. Active FPS and the 95th percentile frame interval exclude idle gaps. Average FPS includes them. Browser refresh rate, drawing buffer size and hardware affect results. These measurements exclude database startup and do not measure uncapped GPU throughput.
+
 ## What is implemented
 
 - Browser-based chess replay UI with transport controls (start/prev/play/next/end), random autoplay, and PGN move viewer sync
@@ -17,13 +42,13 @@ Rust + WASM chess replay demo using Muonium stack concepts.
 - In-browser PGN upload (drag/drop or file picker), with parsing/import progress and in-memory SQLite creation
 - Multi-dataset selector in header (`PGN`) for switching bundled datasets (Carlsen/Anand)
 - Benchmarking tools:
-	- Regular benchmark (throughput summary)
+	- Regular benchmark (SQLite reads, JSON decoding, Rust/WASM replay and final position checks, including browser yield time)
 	- Visual benchmark (live progress, pause/resume, stop)
 	- Hide button for benchmark panel
 - Theme system with runtime switcher + persistence (Default, Midnight, Forest, Ocean, Sunset), including themed board/pieces/buttons
 - Rust WASM replay engine integration and build-time PGN → SQLite generation
 - Streamed SQLite loading in browser with progress updates
-- Mini redis style cache shim for browser persistence
+- Content-based browser cache for bundled games. Uploaded games stay in memory.
 - MuonVec adapter seam for vector search over game metadata
 - Grafeo adapter seam with `@grafeo-db/wasm` package
 
@@ -87,6 +112,12 @@ Or use full startup:
 ```bash
 npm run dev:full
 ```
+
+## Chess regression tests
+
+Run `npm test` after installing dependencies. Run `npm run dev:full` on a fresh checkout or after the game schema changes. Existing SQLite files without a year column need a rebuild.
+
+The importer reads the PGN Date tag for year filters and honors custom starting positions. An invalid move rejects the import and reports the game number. The previous dataset remains available.
 
 ## CLI Benchmark
 
